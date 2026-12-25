@@ -1,0 +1,45 @@
+# CacheForge local test lab.
+#
+# Brings up a deliberately-vulnerable NGINX origin behind a Varnish cache
+# so you can safely exercise CacheForge against real caching behavior
+# before ever pointing it at a production target.
+#
+# Usage:
+#   cd docker && docker compose up -d
+#   # Varnish (the "CDN") is exposed on localhost:8080
+#   # NGINX origin is reachable directly on localhost:8081 for comparison
+#
+#   cacheforge scan --target http://localhost:8080 --path / \
+#     --verify-interesting --ttl-wait 11s --out ./out
+#
+# Tear down:
+#   docker compose down
+#
+# This stack is for local, disposable testing only. Do not expose it to
+# untrusted networks — it contains an intentional cache-poisoning bug.
+services:
+  nginx-origin:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8081:80" # direct origin access, bypassing Varnish, for diffing
+    networks:
+      - cacheforge-lab
+
+  varnish:
+    image: varnish:7.5
+    depends_on:
+      - nginx-origin
+    volumes:
+      - ./varnish/default.vcl:/etc/varnish/default.vcl:ro
+    environment:
+      VARNISH_SIZE: 64m
+    ports:
+      - "8080:80" # this is the "CDN" CacheForge targets
+    networks:
+      - cacheforge-lab
+
+networks:
+  cacheforge-lab:
+    driver: bridge
