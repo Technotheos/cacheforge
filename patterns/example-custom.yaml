@@ -1,0 +1,63 @@
+# Example pattern pack: hand-written probes you might add after reviewing
+# a target's HAR capture or a public disclosure write-up. Load alongside
+# (or instead of) the built-in pack with:
+#
+#   cacheforge scan --target https://example.test --path /product/123 \
+#     --pattern-packs patterns/example-custom.yaml
+#
+# Each probe mutates exactly ONE slot. values[0] is tried first for every
+# probe; later values are only tried if values[0] already produced a
+# real (non-noise) delta (feedback-guided expansion).
+name: example-custom-pack
+version: "1.0"
+probes:
+  - name: x-forwarded-proto-downgrade
+    category: unkeyed-header
+    kind: header
+    slot: X-Forwarded-Proto
+    values: ["http", "gopher"]
+    unkeyed: true
+    description: >
+      Some origins generate protocol-relative or absolute links from
+      X-Forwarded-Proto without it affecting the CDN's cache key, which
+      can downgrade links served to later clients.
+
+  - name: fat-get-json-body
+    category: har-derived
+    kind: header
+    slot: X-HTTP-Method-Override
+    values: ["GET", "{{canary}}"]
+    canary_capable: true
+    description: >
+      Seen in a HAR capture: an internal API accepts a method override
+      header. Check whether the cache key accounts for it.
+
+  - name: product-id-leading-zero
+    category: param-cloak
+    kind: query
+    slot: product_id
+    values: ["007", "{{canary}}"]
+    canary_capable: true
+    description: >
+      Origin normalizes leading zeros in product_id (007 == 7) but the
+      cache key may treat them as distinct — can cause cross-product
+      content bleed if combined with a reflection bug.
+
+  - name: double-encoded-path-traversal-marker
+    category: path-normalization
+    kind: path
+    slot: ""
+    values: ["%252e%252e%252f"]
+    description: >
+      Double-encoded dot-segment: decoded once by the CDN's normalizer,
+      decoded twice by the origin's router — a classic source of cache
+      key / routing mismatches on path-based caches.
+
+  - name: accept-vary-wildcard
+    category: vary-mismatch
+    kind: header
+    slot: Accept
+    values: ["application/vnd.internal+json", "*/*;q=0.1"]
+    description: >
+      Content-negotiation-driven responses that vary on Accept without
+      the CDN declaring/honoring a matching Vary dimension.
